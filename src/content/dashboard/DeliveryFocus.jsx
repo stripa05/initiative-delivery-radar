@@ -1,0 +1,39 @@
+import React,{useMemo,useRef,useEffect} from 'react';
+import {DataComponent,Dropdown,Button,SegmentedControl} from '../../data-app-public.jsx';
+import {deliveryFocus} from './delivery-focus-model.mjs';
+import {initiativeProjectIds} from './scope-model.mjs';
+import {ImpactMap as DetailedImpactMap} from './ImpactMap.jsx';
+import {ProjectDependencyMap} from './ProjectDependencyMap.jsx';
+import './delivery-focus.css';
+
+function DeliveryFocusBody({app,issues,edges,projectIds,projects,catalogProjects,initiatives,includeChildren,findings,decisions,coverage}){
+ const view=app.viewFocus||{},setView=patch=>app.setDashboardFocus({...view,...patch});
+ const model=useMemo(()=>deliveryFocus({issues,edges,projectIds,findings,decisions}),[issues,edges,projectIds,findings,decisions]);
+ const explore=view.mapLevel!=='projects'&&(view.lens==='explore'||(!view.lens&&Boolean(view.issue)));
+ const group=['checks','attention'].includes(view.attentionGroup)?view.attentionGroup:model.attention.length?'attention':'checks',items=model[group];
+ const selected=items.find(c=>c.id===view.attentionRoot)||items[0];
+ const nodes=new Map(issues.map(n=>[n.id,n])),pm=new Map(projects.map(p=>[p.id,p]));
+ const projectId=selected?.affectedProjectIds.includes(view.attentionProject)?view.attentionProject:selected?.affectedProjectIds[0];
+ const targets=selected?.affectedIssueIds.filter(id=>nodes.get(id)?.projectId===projectId)||[];
+ const target=targets.filter(id=>id!==selected?.rootId).sort((a,b)=>(selected.pathByIssue[a]?.length||0)-(selected.pathByIssue[b]?.length||0))[0]||targets[0];
+ const path=selected?.pathByIssue[target]||[],pathIds=selected?[selected.rootId,...path.map(e=>e.to)]:[];
+ const usedEdges=[...new Map((selected?Object.values(selected.pathByIssue):[]).flat().map(e=>[e.id,e])).values()];
+ const relevantInitiatives=initiatives.filter(i=>[...initiativeProjectIds(i,includeChildren)].some(id=>selected?.affectedProjectIds.includes(id)));
+ if(explore)return <><div className="focus-return"><Button onClick={()=>setView({lens:'projects',issue:null,edge:null})}>← Back to project map</Button><Button onClick={()=>setView({lens:'attention',issue:null,edge:null})}>Review delivery concerns</Button></div><DetailedImpactMap app={app} issues={issues} edges={edges} projectIds={projectIds} coverage={coverage}/></>;
+ if(view.lens!=='attention')return <><ProjectDependencyMap app={app} issues={issues} edges={edges} projectIds={projectIds} projects={projects} catalogProjects={catalogProjects} initiatives={initiatives} includeChildren={includeChildren} onConcerns={()=>setView({lens:'attention',issue:null,edge:null})} onIssue={issue=>setView({lens:'explore',mapLevel:'issues',issue,edge:null})}/><div className="focus-explorer-entry"><Button onClick={()=>setView({lens:'explore',issue:null,edge:null})}>Issue explorer →</Button></div></>;
+ return <div className="delivery-focus"><div className="focus-return"><Button onClick={()=>setView({lens:'projects',issue:null,edge:null})}>← Back to project map</Button></div>
+ <DataComponent id="pod-dependency-focus" title="Delivery concerns" queryId="dependencies" queryIds={['dependencies','issues','findings','decisions']} kind="custom" variant="card" sourceRowsByQuery={{dependencies:model.edges,issues:issues,findings,decisions}} displayRows={items}>
+ <div className="focus-mode-controls"><SegmentedControl options={[{value:'attention',label:'Attention · '+model.attention.length},{value:'checks',label:'Validate · '+model.checks.length}]} value={group} onChange={attentionGroup=>setView({attentionGroup,attentionRoot:null,attentionProject:null})}/></div>
+
+ {items.length?<div className="focus-workspace" data-reviewed-rows><div className="focus-case-list" aria-label="Attention items">{items.map(c=><button key={c.id} aria-pressed={c.id===selected?.id} onClick={()=>setView({attentionRoot:c.id,attentionProject:null})}><span>{c.kind} · {c.id}</span><strong>{c.title}</strong><span>{c.affectedProjectIds.length} project{c.affectedProjectIds.length!==1?'s':''} · {c.affectedIssueIds.length} open issue{c.affectedIssueIds.length!==1?'s':''} to review</span><small>{c.owner}</small></button>)}</div><section className="focus-case-detail" aria-label="Selected delivery concern"><div className="focus-detail-heading"><div><span className="focus-eyebrow">{selected.kind}</span><h3>{selected.rootId} · {selected.title}</h3></div><span className={selected.status==='Blocked'?'radar-blocked-text':'focus-status'}>{selected.status}</span></div><p>{selected.reason}</p><div className="focus-exposure"><div><span>Projects</span><strong>{selected.affectedProjectIds.length}</strong></div><div><span>Open work</span><strong>{selected.affectedIssueIds.length}</strong></div><div><span>Assignee</span><strong>{selected.owner}</strong></div></div><Dropdown label="Affected project" showLabel choices={selected.affectedProjectIds} value={projectId} choiceLabels={Object.fromEntries(selected.affectedProjectIds.map(id=>[id,pm.get(id)?.name||nodes.get(target)?.project||id]))} onChange={attentionProject=>setView({attentionProject})}/><h4>{path.length?'Dependency path':'Issue within this project'}</h4><ol className="focus-path" aria-label="Prerequisite to selected work">{pathIds.map((id,index)=>{const n=nodes.get(id),edge=path[index-1];return <li key={id}><span>{index===0?(path.length?'Upstream prerequisite':'Work requiring review'):edge?.kind==='formal'?'Recorded dependency':'Potential path · validate'}</span><a href={n?.url} target="_blank" rel="noreferrer">{id}</a><strong>{n?.title}</strong><span className={n?.status==='Blocked'?'radar-blocked-text':undefined}>{n?.status} · {n?.assignee||'Unassigned'}</span></li>;})}</ol><p className="focus-destination">Selected initiatives: {relevantInitiatives.map(i=>i.name).join(' · ')}</p><div className="focus-next-action"><span>Next check</span><strong>{selected.action}</strong></div><Button onClick={()=>setView({lens:'explore',issue:selected.rootId,edge:null})}>Inspect detailed issue graph →</Button></section></div>:<div className="focus-empty"><h3>{group==='attention'?'No recorded delivery exception found in the reviewed links':'No validation checks established in this scope'}</h3><p>{model.scoped.length} open issues remain in scope. Missing blockers or dependency links do not establish that delivery is clear.</p>{group==='attention'&&model.checks.length>0&&<Button onClick={()=>setView({attentionGroup:'checks',attentionRoot:null})}>Review {model.checks.length} check{model.checks.length!==1?'s':''} to validate →</Button>}</div>}
+ </DataComponent>
+ {selected&&<DataComponent id="pod-focus-evidence" title="Evidence for the selected concern" queryId="dependencies" queryIds={['dependencies','issues','findings','decisions']} kind="custom" sourceRowsByQuery={{dependencies:usedEdges,issues:issues.filter(n=>selected.affectedIssueIds.includes(n.id)||pathIds.includes(n.id)),findings:findings.filter(f=>f.id===selected.sourceFindingId),decisions:decisions.filter(d=>d.id===selected.sourceDecisionId)}} displayRows={[selected]}><details><summary>Sources and scope for {selected.rootId}</summary><div className="radar-links">{selected.evidence.map(e=><a key={e.url} href={e.url} target="_blank" rel="noreferrer">{e.label||'Linear evidence'} ↗</a>)}</div></details></DataComponent>}
+ <div className="focus-explorer-entry"><Button onClick={()=>setView({lens:'explore',issue:null,edge:null})}>Issue explorer →</Button></div>
+ </div>;
+}
+
+export function DeliveryFocus(props){
+ const anchor=useRef(null),key=(props.app.viewFocus?.lens||'projects')+':'+(props.app.viewFocus?.issue||''),previous=useRef(key);
+ useEffect(()=>{if(previous.current!==key){anchor.current?.scrollIntoView({block:'start'});anchor.current?.focus({preventScroll:true});previous.current=key;}},[key]);
+ return <div className="clean-evidence-focus" ref={anchor} tabIndex={-1}><DeliveryFocusBody {...props}/></div>;
+}

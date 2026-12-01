@@ -1,0 +1,8 @@
+import React from 'react';
+import {DataComponent,DataTable} from '../../data-app-public.jsx';
+import {terminal} from './map-model.mjs';
+export function ScopeChecks({projects,work,decisions,handoffs,onProject}){
+ const open=work.filter(n=>!terminal(n)),completed=projects.filter(p=>p.statusType==='completed').map(p=>({...p,openWork:open.filter(n=>n.projectId===p.id).length})).filter(p=>p.openWork>0);
+ const candidates=decisions.filter(d=>d.id.endsWith(':decision-candidate')).length,missingDates=handoffs.filter(h=>!h.needBy).length;
+ return <details className="clean-disclosure"><summary>Scope checks</summary><DataComponent id="pod-scope-checks" title="Evidence gaps" queryId="projects" queryIds={['projects','issues','decisions','handoffs']} kind="custom" sourceRowsByQuery={{projects,issues:work,decisions,handoffs}} displayRows={[{check:'Completed projects with open work',value:completed.length},{check:'Decision candidates to validate',value:candidates},{check:'Handoffs without a confirmed need-by date',value:missingDates}]}><div className="clean-section-tools" data-reviewed-rows><span>{completed.length} completed projects with open work</span><span>{candidates} decision candidates</span><span>{missingDates} handoffs need dates</span></div>{completed.length>0&&<DataTable caption="Completed project status with unfinished issue records; reconcile source status" rows={completed} columns={[{field:'name',label:'Project',renderCell:(v,p)=><button className="clean-link" onClick={()=>onProject(p)}>{v}</button>},{field:'openWork',label:'Open issues'}]}/>}<p className="radar-caption">Completed projects stay in scope; their unfinished issues need status reconciliation. A missing date or owner is not evidence of a delivery delay.</p></DataComponent></details>;
+}
